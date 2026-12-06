@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Why Lab: Packet Queues & Retry Storms</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 24px; }
+    .controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    button { background: #2563eb; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+    canvas { background: #1e293b; border: 1px solid #334155; border-radius: 8px; display: block; box-sizing: border-box; max-width: 100%; height: auto; }
+    .stats { margin-top: 12px; font-family: monospace; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <h1>Packet Queue Playground</h1>
+  <div class="controls">
+    <button onclick="setPreset('healthy')">Healthy Network</button>
+    <button onclick="setPreset('broken_cable')">Break Primary Cable</button>
+    <button onclick="setPreset('retry_storm')">Trigger Retry Storm</button>
+    <button onclick="stepOnce()">Step 1 Tick</button>
+  </div>
+  <canvas id="net" width="760" height="240" role="img" aria-label="Network link and packet queue"></canvas>
+  <div class="stats" id="stats" role="status"></div>
+  <script>
+    const presets = {
+      healthy: { arrivalRate: 2, serverCapacity: 3, maxQueueDepth: 10, retryOnDrop: false, primaryCableUp: true },
+      broken_cable: { arrivalRate: 3, serverCapacity: 2, maxQueueDepth: 8, retryOnDrop: false, primaryCableUp: false },
+      retry_storm: { arrivalRate: 4, serverCapacity: 2, maxQueueDepth: 6, retryOnDrop: true, primaryCableUp: true }
+    };
+    let cfg = { ...presets.healthy };
+    let state = { tick: 0, queue: 0, delivered: 0, dropped: 0, retried: 0 };
+    function setPreset(name) { cfg = { ...presets[name] }; state = { tick: 0, queue: 0, delivered: 0, dropped: 0, retried: 0 }; draw(); }
+    function stepOnce() {
+      const cap = cfg.primaryCableUp ? cfg.serverCapacity : Math.max(1, Math.floor(cfg.serverCapacity / 2));
+      const incoming = cfg.arrivalRate + (cfg.retryOnDrop ? Math.min(cfg.arrivalRate * 2, state.retried) : 0);
+      const total = state.queue + incoming;
+      const served = Math.min(total, cap);
+      const overflow = Math.max(0, total - served - cfg.maxQueueDepth);
+      state = { tick: state.tick + 1, queue: total - overflow - served, delivered: state.delivered + served, dropped: state.dropped + overflow, retried: cfg.retryOnDrop ? overflow : 0 };
+      draw();
+    }
+    function draw() {
+      const ctx = document.getElementById('net').getContext('2d');
+      ctx.clearRect(0, 0, 760, 240);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Client ->', 30, 120);
+      ctx.strokeStyle = cfg.primaryCableUp ? '#22c55e' : '#ef4444';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(95, 115); ctx.lineTo(250, 115); ctx.stroke();
+      if (!cfg.primaryCableUp) {
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath(); ctx.moveTo(95, 115); ctx.lineTo(130, 155);
+        ctx.lineTo(215, 155); ctx.lineTo(250, 115); ctx.stroke();
+      }
+      for (let i = 0; i < cfg.maxQueueDepth; i++) {
+        ctx.fillStyle = i < state.queue ? (state.queue >= cfg.maxQueueDepth ? '#ef4444' : '#38bdf8') : '#334155';
+        ctx.fillRect(260 + i * 24, 95, 20, 40);
+      }
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('Server', 560, 120);
+      document.getElementById('stats').textContent = `Tick ${state.tick} | Queue ${state.queue}/${cfg.maxQueueDepth} | Delivered ${state.delivered} | Dropped ${state.dropped}`;
+    }
+    draw();
+  </script>
+</body>
+</html>
